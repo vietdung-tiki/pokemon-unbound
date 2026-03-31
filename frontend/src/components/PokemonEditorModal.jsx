@@ -12,6 +12,7 @@ import {
   parseShowdownSet,
   resolveShowdownSet,
 } from '../core/showdownImport.js';
+import './index.css';
 
 const EV_STAT_MAX = 252;
 const EV_TOTAL_MAX = 510;
@@ -178,11 +179,6 @@ export const PokemonEditorModal = ({
     `Species ${localPk.species_id}`;
   const canShowItemIcon =
     localPk.item_id > 0 && !!currentItem && hasKnownItemName(currentItem.name);
-
-  useEffect(() => {
-    let tmp = parseInt(lget('gem') || '0');
-    setGem(tmp);
-  }, []);
 
   useEffect(() => {
     client.getMoves().then((data) => setAllMoves(data));
@@ -551,17 +547,184 @@ export const PokemonEditorModal = ({
   const totalEvs = getTotalEvs(localPk.evs || {});
   const remainingEvs = Math.max(0, EV_TOTAL_MAX - totalEvs);
 
+  const abilityOptions = [
+    {
+      id: 0,
+      label: localPk.ability_1_name || 'Slot 1 (Standard)',
+      disabled: !localPk.ability_1_id,
+    },
+    {
+      id: 1,
+      label: localPk.ability_2_name || 'Slot 2 (Standard)',
+      disabled: !localPk.ability_2_id,
+    },
+    {
+      id: 2,
+      label: localPk.ability_hidden_name
+        ? `${localPk.ability_hidden_name} (HA)`
+        : 'Hidden Ability (HA)',
+      disabled: !localPk.ability_hidden_id,
+    },
+  ];
+
+  const [gem, setGem] = useState(0);
+  const [spinning, setSpinning] = useState(false);
+
+  let timers = [];
+
+  useEffect(() => {
+    showGem();
+  }, []);
+
+  const showGem = () => {
+    let tmp = parseInt(lget('gem') || '0');
+    setGem(tmp);
+  };
+
+  const genSlots = () => {
+    let slots = [];
+    for (let r = 0; r < 5; r++) {
+      for (let i = 0; i <= 100; i++) {
+        slots.push(
+          <div key={`${r}-${i}`} className='number'>
+            {i}
+          </div>,
+        );
+      }
+    }
+    return slots;
+  };
+
+  // Generate IV
+  function generateIVs() {
+    // random base
+    let ivs = [0, 0, 0, 0, 0, 0];
+    for (let i = 0; i < TOTAL_STATS; i++) {
+      ivs[i] = Math.floor(Math.random() * (MAX_IV + 1));
+    }
+    let finalNum = Math.floor(
+      (100 * ivs.reduce((a, b) => a + b, 0)) / MAX_TOTAL,
+    );
+    let tmp = abilityOptions.filter((v) => !v.disabled);
+    let ability = tmp[Math.floor(Math.random() * tmp.length)].id;
+    return { ivs, ability, finalNum };
+  }
+
+  const [styles, setStyles] = useState({});
+
+  const handleSpinClick = (cnt) => () => {
+    if (spinning) return;
+    let gem = parseInt(lget('gem') || '0');
+    if (gem <= 0) return;
+
+    let finalNum = 0;
+    let ivs = [0, 0, 0, 0, 0, 0];
+    let ability = 0; // mặc định ability 1
+
+    let maxNum = -1;
+    let maxIvs = [];
+    let maxAbility = 0;
+    let num = 0;
+    cnt = Math.min(cnt, gem);
+    while (cnt-- > 0) {
+      num++;
+      let res = generateIVs();
+      finalNum = res.finalNum;
+      ivs = res.ivs;
+      ability = res.ability;
+
+      if (finalNum > maxNum) {
+        maxNum = finalNum;
+        maxIvs = [...ivs];
+        maxAbility = ability;
+      }
+      //ll(finalNum, ivs);
+      if (finalNum >= 80) break;
+    }
+    finalNum = maxNum;
+    ivs = maxIvs;
+    ability = maxAbility;
+    gacha(num);
+
+    setSpinning(true);
+    // $('#slot-container').removeClass(['glow1', 'glow2', 'glow3']);
+
+    // clear timer cũ
+    timers.forEach((t) => clearTimeout(t));
+    timers = [];
+
+    // reset transition để đảm bảo animation chạy lại
+    setStyles({ transition: 'none' });
+
+    // // force reflow (rất quan trọng)
+    // $('#reel')[0].offsetHeight;
+
+    let baseLoop = 202; // cố định
+    let targetIndex = baseLoop + finalNum;
+    let finalPos = targetIndex * 120;
+    let midPos = finalPos - 800;
+
+    // PHASE 1: quay nhanh
+    timers.push(
+      setTimeout(() => {
+        setStyles({
+          transition: 'transform 1.5s linear',
+          transform: `translateY(-${midPos}px)`,
+        });
+      }, 10),
+    );
+
+    // PHASE 2: giảm tốc
+    timers.push(
+      setTimeout(() => {
+        setStyles({
+          transition: 'transform 2s cubic-bezier(0.05, 0.9, 0.1, 1)',
+          transform: `translateY(-${finalPos}px)`,
+        });
+      }, 1500),
+    );
+
+    // KẾT QUẢ
+    timers.push(
+      setTimeout(() => {
+        // showResult();
+        showGem();
+        setLocalPk((prev) => ({
+          ...prev,
+          ivs: {
+            HP: ivs[0],
+            Atk: ivs[1],
+            Def: ivs[2],
+            SpA: ivs[3],
+            SpD: ivs[4],
+            Spd: ivs[5],
+          },
+          current_ability_index: ability,
+        }));
+        setSpinning(false);
+      }, 3800),
+    );
+
+    timers.push(
+      setTimeout(() => {
+        // reset về vị trí nhỏ (tránh overflow transform)
+        let normalizedIndex = finalNum;
+        let resetPos = normalizedIndex * 120;
+        setStyles({
+          transition: 'none',
+          transform: `translateY(-${resetPos}px)`,
+        });
+        // force reflow
+        // $('#reel')[0].offsetHeight;
+      }, 3900),
+    );
+  };
+
   return (
     <div
       className='fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-300 overflow-hidden'
       onClick={isSaving ? undefined : onClose}
     >
-      <div id='slot-container'>
-        <div id='reel'></div>
-      </div>
-      <div id='gem'>
-        Remaining Tickets: {gem || '<span id="cry">😭😭😭</span>'}
-      </div>
       <div
         className='relative bg-[#0f172a] border border-white/10 w-full max-w-2xl rounded-none sm:rounded-[2.5rem] shadow-2xl overflow-hidden flex flex-col h-[100dvh] sm:h-auto max-h-[100dvh] sm:max-h-[90dvh]'
         onClick={(e) => e.stopPropagation()}
@@ -709,9 +872,48 @@ export const PokemonEditorModal = ({
 
           {activeTab === 'stats' && (
             <div className='space-y-8'>
+              <div className='grid grid-cols-1 md:grid-cols-2 gap-4'>
+                <div className='slot-container'>
+                  <div className='reel' style={styles}>
+                    {genSlots()}
+                  </div>
+                </div>
+                <div class='gem'>Remaining Tickets: {gem || '😭😭😭'}</div>
+
+                <div class='flex gap-3'>
+                  <button
+                    class='spin flex-1 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 font-bold disabled:opacity-50 disabled:cursor-not-allowed'
+                    onClick={handleSpinClick(1)}
+                  >
+                    1 Ticket
+                  </button>
+                  <button
+                    class='spin flex-1 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 font-bold disabled:opacity-50 disabled:cursor-not-allowed'
+                    onClick={handleSpinClick(10)}
+                  >
+                    10 Tickets
+                  </button>
+                  <button
+                    class='spin flex-1 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 font-bold disabled:opacity-50 disabled:cursor-not-allowed'
+                    onClick={handleSpinClick(1000)}
+                  >
+                    1000 Tickets
+                  </button>
+                </div>
+              </div>
+
               <div className='grid grid-cols-1 md:grid-cols-2 gap-8'>
                 <StatGroup
-                  title='IVs (0-31)'
+                  title={
+                    <div className='flex items-center gap-5'>
+                      IVs (0-31){' '}
+                      {localPk.current_ability_index == 2 && (
+                        <div className='bg-rose-500/20 text-rose-500 p-2 rounded-xl border border-rose-500/20'>
+                          <Zap size={16} fill='currentColor' />
+                        </div>
+                      )}
+                    </div>
+                  }
                   type='ivs'
                   data={localPk.ivs}
                   update={updateStat}
@@ -759,6 +961,72 @@ export const PokemonEditorModal = ({
               </div>
 
               <div className='grid grid-cols-1 md:grid-cols-2 gap-4'>
+                <div className='bg-slate-800/40 p-6 rounded-2xl border border-white/5 space-y-4'>
+                  <h4 className='text-[10px] font-black text-slate-500 uppercase tracking-widest text-center'>
+                    Ability Setup
+                  </h4>
+
+                  <div className='flex bg-slate-900 p-1 rounded-xl gap-1'>
+                    {abilityOptions.map((opt) => (
+                      <button
+                        key={opt.id}
+                        onClick={() => {
+                          if (opt.disabled) return;
+                          setLocalPk({
+                            ...localPk,
+                            current_ability_index: opt.id,
+                          });
+                        }}
+                        disabled={opt.disabled}
+                        className={`flex-1 py-2 rounded-lg text-[10px] font-bold transition-all ${
+                          localPk.current_ability_index === opt.id
+                            ? 'bg-blue-600 text-white shadow-lg'
+                            : 'text-slate-500 hover:text-slate-300'
+                        } ${opt.disabled ? 'opacity-50 cursor-not-allowed hover:text-slate-500' : ''}`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                  <p className='text-[10px] text-center text-slate-400'>
+                    Current:{' '}
+                    <span className='font-bold text-blue-300'>
+                      {localPk.ability_label_current || 'Unknown Ability'}
+                    </span>
+                  </p>
+                  <p className='text-[9px] text-center text-slate-500 italic'>
+                    {localPk.current_ability_index === 2
+                      ? 'Hidden ability ignores the Pokemon PID.'
+                      : 'The system will change PID while keeping the same Nature.'}
+                  </p>
+                </div>
+
+                <div className='bg-slate-800/40 p-6 rounded-2xl border border-white/5 space-y-4'>
+                  <label className='text-[10px] font-black text-slate-500 uppercase tracking-widest block text-center'>
+                    Pokemon Nature
+                  </label>
+                  <select
+                    value={localPk.nature_id}
+                    onChange={(e) =>
+                      setLocalPk({
+                        ...localPk,
+                        nature_id: parseInt(e.target.value),
+                      })
+                    }
+                    className='w-full bg-slate-900 border border-white/10 rounded-xl p-3 text-sm text-blue-400 font-bold outline-none focus:ring-2 focus:ring-blue-500/50 appearance-none cursor-pointer'
+                  >
+                    {NATURES.map((name, i) => (
+                      <option key={i} value={i}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                  <p className='text-[9px] text-center text-slate-500 italic'>
+                    Changing nature will modify the Pokemon PID in the save
+                    file.
+                  </p>
+                </div>
+
                 <div className='bg-slate-800/40 p-6 rounded-2xl border border-white/5 space-y-4'>
                   <label className='text-[10px] font-black text-slate-500 uppercase tracking-widest block text-center'>
                     Level Editor
@@ -829,90 +1097,6 @@ export const PokemonEditorModal = ({
                     </p>
                   )}
                 </div>
-
-                <div className='bg-slate-800/40 p-6 rounded-2xl border border-white/5 space-y-4'>
-                  <label className='text-[10px] font-black text-slate-500 uppercase tracking-widest block text-center'>
-                    Pokemon Nature
-                  </label>
-                  <select
-                    value={localPk.nature_id}
-                    onChange={(e) =>
-                      setLocalPk({
-                        ...localPk,
-                        nature_id: parseInt(e.target.value),
-                      })
-                    }
-                    className='w-full bg-slate-900 border border-white/10 rounded-xl p-3 text-sm text-blue-400 font-bold outline-none focus:ring-2 focus:ring-blue-500/50 appearance-none cursor-pointer'
-                  >
-                    {NATURES.map((name, i) => (
-                      <option key={i} value={i}>
-                        {name}
-                      </option>
-                    ))}
-                  </select>
-                  <p className='text-[9px] text-center text-slate-500 italic'>
-                    Changing nature will modify the Pokemon PID in the save
-                    file.
-                  </p>
-                </div>
-              </div>
-
-              <div className='bg-slate-800/40 p-6 rounded-2xl border border-white/5 space-y-4'>
-                <h4 className='text-[10px] font-black text-slate-500 uppercase tracking-widest text-center'>
-                  Ability Setup
-                </h4>
-
-                <div className='flex bg-slate-900 p-1 rounded-xl gap-1'>
-                  {[
-                    {
-                      id: 0,
-                      label: localPk.ability_1_name || 'Slot 1 (Standard)',
-                      disabled: !localPk.ability_1_id,
-                    },
-                    {
-                      id: 1,
-                      label: localPk.ability_2_name || 'Slot 2 (Standard)',
-                      disabled: !localPk.ability_2_id,
-                    },
-                    {
-                      id: 2,
-                      label: localPk.ability_hidden_name
-                        ? `${localPk.ability_hidden_name} (HA)`
-                        : 'Hidden Ability (HA)',
-                      disabled: !localPk.ability_hidden_id,
-                    },
-                  ].map((opt) => (
-                    <button
-                      key={opt.id}
-                      onClick={() => {
-                        if (opt.disabled) return;
-                        setLocalPk({
-                          ...localPk,
-                          current_ability_index: opt.id,
-                        });
-                      }}
-                      disabled={opt.disabled}
-                      className={`flex-1 py-2 rounded-lg text-[10px] font-bold transition-all ${
-                        localPk.current_ability_index === opt.id
-                          ? 'bg-blue-600 text-white shadow-lg'
-                          : 'text-slate-500 hover:text-slate-300'
-                      } ${opt.disabled ? 'opacity-50 cursor-not-allowed hover:text-slate-500' : ''}`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-                <p className='text-[10px] text-center text-slate-400'>
-                  Current:{' '}
-                  <span className='font-bold text-blue-300'>
-                    {localPk.ability_label_current || 'Unknown Ability'}
-                  </span>
-                </p>
-                <p className='text-[9px] text-center text-slate-500 italic'>
-                  {localPk.current_ability_index === 2
-                    ? 'Hidden ability ignores the Pokemon PID.'
-                    : 'The system will change PID while keeping the same Nature.'}
-                </p>
               </div>
             </div>
           )}

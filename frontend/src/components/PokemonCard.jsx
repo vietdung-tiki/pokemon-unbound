@@ -10,8 +10,6 @@ import {
 import { POKEMON_ICON_FALLBACK_URL } from '../core/iconResolver.js';
 
 const PokemonCard = ({ pokemon, onEdit, getPokemonIconUrl }) => {
-  const [gem, setGem] = useState(0);
-
   // Funzione per il colore delle barre IV (0-31)
   const getIvColor = (val) => {
     if (val === 31)
